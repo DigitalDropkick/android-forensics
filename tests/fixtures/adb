@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Strict fake ADB transport for the host-side integration test.
+
+set -euo pipefail
+
+if (($# == 0)); then
+  printf 'fake adb: missing command\n' >&2
+  exit 64
+fi
+
+case $1 in
+  version)
+    printf 'Android Debug Bridge version 1.0.41\nVersion fixture-1\n'
+    exit 0
+    ;;
+  devices)
+    printf 'List of devices attached\n'
+    printf 'FIXTURE-SERIAL\tdevice product:fixture model:Fixture_Device transport_id:1\n'
+    if [[ ${FAKE_ADB_MODE:-} == 'multi' ]]; then
+      printf 'SECOND-SERIAL\tdevice product:fixture model:Second_Device transport_id:2\n'
+    fi
+    exit 0
+    ;;
+esac
+
+if [[ $1 != '-s' || ${2:-} != 'FIXTURE-SERIAL' ]]; then
+  printf 'fake adb: acquisition command was not pinned to FIXTURE-SERIAL\n' >&2
+  exit 97
+fi
+shift 2
+
+command_name=${1:-}
+shift || true
+case $command_name in
+  get-state)
+    printf 'device\n'
+    ;;
+  get-serialno)
+    printf 'FIXTURE-SERIAL\n'
+    ;;
+  exec-out)
+    [[ ${1:-} == 'screencap' ]] || exit 65
+    printf '\211PNG\r\n\032\nfixture-image'
+    ;;
+  logcat)
+    printf '08-21 12:00:00.000  1000  1000 I Fixture: test log entry\n'
+    ;;
+  pull)
+    [[ ${1:-} == '-a' && ${2:-} == /* && -n ${3:-} ]] || exit 65
+    printf 'fixture apk bytes for %s\n' "$2" > "$3"
+    printf '%s: 1 file pulled\n' "$2"
+    ;;
+  shell)
+    shell_command=${1:-}
+    shift || true
+    case $shell_command in
+      getprop)
+        case ${1:-all} in
+          ro.product.brand) printf 'DigitalDropkick\n' ;;
+          ro.product.model) printf 'Fixture Device\n' ;;
+          ro.build.version.release) printf '16\n' ;;
+          ro.build.display.id) printf 'FIXTURE.2026\n' ;;
+          ro.serialno) printf 'FIXTURE-SERIAL\n' ;;
+          all) printf '[ro.product.model]: [Fixture Device]\n' ;;
+          *) printf '\n' ;;
+        esac
+        ;;
+      content)
+        printf 'Row: 0 _id=1, fixture=value\n'
+        ;;
+      dumpsys)
+        if [[ ${1:-} == 'package' ]]; then
+          cat <<'EOF'
+  Package [com.example.fixture] (abc123):
+    firstInstallTime=2026-08-01 10:00:00
+    lastUpdateTime=2026-08-20 15:30:00
+EOF
+        elif [[ ${1:-} == '-l' ]]; then
+          printf 'activity\npackage\nwifi\n'
+        else
+          printf 'fixture dumpsys output for %s\n' "${1:-unknown}"
+        fi
+        ;;
+      pm)
+        case ${1:-} in
+          path)
+            printf 'package:/data/app/com.example.fixture/base.apk\n'
+            printf 'package:/data/app/com.example.fixture/split_config.arm64_v8a.apk\n'
+            ;;
+          list)
+            if [[ ${2:-} == 'packages' ]]; then
+              printf 'package:com.example.fixture\n'
+            elif [[ ${2:-} == 'users' ]]; then
+              printf 'Users:\n\tUserInfo{0:Owner:13} running\n'
+            fi
+            ;;
+          *) printf 'fixture pm output\n' ;;
+        esac
+        ;;
+      date) printf '2026-08-21T16:00:00Z\n' ;;
+      uptime) printf 'up 1 day, 2 hours\n' ;;
+      settings) printf 'fixture.setting=value\n' ;;
+      ps) printf 'USER PID NAME\nshell 123 sh\n' ;;
+      ip) printf 'fixture network state\n' ;;
+      ss) printf 'Netid State Local Address:Port\n' ;;
+      ls) printf 'drwxrwx--- 2 root everybody 4096 .\n' ;;
+      dpm) printf 'no owners\n' ;;
+      ime) printf 'fixture.input/.Method\n' ;;
+      *) printf 'fixture shell output for %s\n' "$shell_command" ;;
+    esac
+    ;;
+  *)
+    printf 'fake adb: unsupported command %s\n' "$command_name" >&2
+    exit 66
+    ;;
+esac
